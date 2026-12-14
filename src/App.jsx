@@ -20,7 +20,6 @@ import Step5Estimate from './components/steps/Step5Estimate';
 import ProductInfoView from './components/info/ProductInfoView';
 import MediaNewsView from './components/news/MediaNewsView';
 import AdminPanel from './components/admin/AdminPanel';
-import ChatbotDrawer from './components/common/ChatbotDrawer';
 import ProposalModal from './components/common/ProposalModal';
 
 export default function App() {
@@ -79,7 +78,6 @@ export default function App() {
   const simulator = useSimulator(bonusRules, surchargeRules, promoRules);
   const { state, actions, volInfo, audienceFormula, calculation } = simulator;
 
-  const [isChatOpen, setIsChatOpen] = useState(false);
   const [isProposalOpen, setIsProposalOpen] = useState(false);
 
   // GNB 메뉴 선택 시 처리
@@ -231,7 +229,7 @@ export default function App() {
           <ProductInfoView onGoSimulator={(mode) => handleSelectTab(mode)} />
         )}
 
-        {/* B tv 매체 소식 (2026년 4월호 리포트 웹 게재) */}
+        {/* B tv 매체 소식 */}
         {currentTab === 'NEWS' && (
           <MediaNewsView />
         )}
@@ -292,29 +290,6 @@ export default function App() {
           </>
         )}
       </div>
-
-      {/* 챗봇 floating 버튼 */}
-      {currentTab !== 'ADMIN' && (
-        <button 
-          onClick={() => setIsChatOpen(!isChatOpen)} 
-          className="fixed bottom-6 right-6 z-50 bg-gradient-to-r from-red-600 via-orange-500 to-amber-500 text-slate-950 font-black px-5 py-3.5 rounded-full shadow-2xl flex items-center space-x-2 hover:scale-105 transition-all ring-2 ring-amber-300"
-        >
-          <span className="text-xl">🤖</span>
-          <span className="text-xs font-black tracking-wide">챗봇 문의</span>
-        </button>
-      )}
-
-      <ChatbotDrawer 
-        isOpen={isChatOpen} 
-        onClose={() => setIsChatOpen(false)} 
-        onApplyRecommendation={(rec) => { 
-          actions.setPlatformMode(rec.platformMode); 
-          actions.setProductMode(rec.productMode); 
-          actions.setVideoLength(rec.videoLength); 
-          handleSelectTab(rec.platformMode);
-          alert('추천 조건이 적용되었습니다!'); 
-        }} 
-      />
       
       <ProposalModal 
         isOpen={isProposalOpen} 
