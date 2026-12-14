@@ -572,4 +572,73 @@ export default function MediaNewsView() {
       doc(db, 'settings', 'media_news'),
       (docSnap) => {
         if (docSnap.exists() && docSnap.data()?.issueMonth) {
-          set
+          setReport((prev) => ({ ...prev, ...docSnap.data() }));
+        }
+      },
+      (err) => console.error('Firestore news sync error:', err)
+    );
+    return () => unsub();
+  }, []);
+
+  return (
+    <div className="space-y-8 py-2 text-slate-100">
+      {/* 상단 자동 재생 브리핑 슬라이드 */}
+      <BriefingSlidePlayer report={report} />
+
+      {/* 하단 전체 상세 리포트 표 영역 */}
+      <section className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <h3 className="text-lg font-extrabold text-white flex items-center space-x-2">
+            <span className="text-emerald-400 font-mono">DETAIL</span>
+            <span>연령대별 시청 점유율 및 피크 시간대 상세표 ({report.issueMonth})</span>
+          </h3>
+          <span className="text-xs text-slate-400">대행사 및 랩사 배포용 원문 데이터</span>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-900 text-slate-400 font-bold border-b border-slate-800">
+              <tr>
+                <th className="p-3">구분</th>
+                {report.ageShares.map((item) => (
+                  <th key={item.age} className={`p-3 ${item.isCore ? 'text-emerald-400' : ''}`}>
+                    {item.age}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80 font-mono text-slate-300">
+              <tr>
+                <td className="p-3 font-bold text-white font-sans">시청 점유율</td>
+                {report.ageShares.map((item) => (
+                  <td key={item.age} className={`p-3 ${item.isCore ? 'font-bold text-emerald-400' : ''}`}>
+                    {item.share}%
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <td className="p-3 font-bold text-white font-sans">피크 시간대</td>
+                {report.ageShares.map((item) => (
+                  <td key={item.age} className="p-3">
+                    {item.peak}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* 하단 광고 집행 문의 푸터 */}
+      <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl flex flex-col md:flex-row justify-between items-center gap-4 text-xs text-slate-400">
+        <div>
+          <div className="font-bold text-white text-sm">광고 집행 및 리포트 관련 문의</div>
+          <div className="mt-1">B tv 광고 영업팀 | btv_ad@skbroadband.com</div>
+        </div>
+        <div className="text-right text-[11px]">
+          ※ 본 소식지는 매월 초 자동 발행됩니다.
+        </div>
+      </div>
+    </div>
+  );
+}
