@@ -1,578 +1,515 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '../../lib/firebase';
 
-export default function MediaNewsView() {
+// 2026년 4월호 기본 리포트 데이터 (Firestore 미연동 시에도 즉시 렌더링)
+const DEFAULT_APRIL_REPORT = {
+  issueMonth: '2026년 4월호',
+  subTitle: '라이프스테이지 × 연령별 채널·프로그램·시간대 통합 분석',
+  keyTakeaway:
+    '40대 이상(40+)이 B tv 실시간 시청의 83.7%를 점유합니다. 전 연령 공통 저녁 20~22시 피크 — B tv는 구매력 핵심 세대 40+의 미디어입니다.',
+  metrics: {
+    targetShare40Plus: '83.7%',
+    targetShareSub: '50대 26.9% · 40대 23.1% · 60대 21.9%',
+    hotdealShare40Plus: '81.3%',
+    hotdealShareSub: '50대 27.8% · 60대 28.5% 핫딜 주도',
+    topChannelAll: 'MBC Every1',
+    topChannelSub: '10대~70대 전 연령 시청 1위',
+    topProgramAll: '21세기 대군부인',
+    topProgramSub: 'MBC Every1 · 전 연령 합산 기준'
+  },
+  ageShares: [
+    { age: '10대이하', share: 0.8, peak: '21~22시', isCore: false },
+    { age: '20대', share: 3.2, peak: '21~22시', isCore: false },
+    { age: '30대', share: 11.9, peak: '21~22시', isCore: false },
+    { age: '40대', share: 23.1, peak: '21~22시', isCore: true },
+    { age: '50대', share: 26.9, peak: '21~22시', isCore: true },
+    { age: '60대', share: 21.9, peak: '21~22시', isCore: true },
+    { age: '70대', share: 9.6, peak: '20~21시', isCore: true },
+    { age: '80대이상', share: 2.6, peak: '20~21시', isCore: true }
+  ],
+  timeDistributions: [
+    { age: '40대', daySum: 48.4, evening: 33.0, night: 18.7 },
+    { age: '50대', daySum: 47.4, evening: 34.1, night: 18.4 },
+    { age: '60대', daySum: 48.2, evening: 33.4, night: 18.4 },
+    { age: '70대', daySum: 49.5, evening: 33.0, night: 17.6 },
+    { age: '80대이상', daySum: 51.1, evening: 32.1, night: 16.8 }
+  ],
+  genreShares: [
+    { age: '40대', news: 16.9, entDrama: 32.1, etc: 51.0 },
+    { age: '50대', news: 19.3, entDrama: 28.1, etc: 52.6 },
+    { age: '60대', news: 25.5, entDrama: 22.1, etc: 52.4 },
+    { age: '70대', news: 27.0, entDrama: 18.5, etc: 54.5 },
+    { age: '80대이상', news: 22.4, entDrama: 17.8, etc: 59.8 }
+  ],
+  hotdealStats: [
+    { age: '10대이하', share: 0.7, users: '-', isCore: false },
+    { age: '20대', share: 2.6, users: '-', isCore: false },
+    { age: '30대', share: 7.3, users: '-', isCore: false },
+    { age: '40대', share: 16.8, users: '24,757명', isCore: true },
+    { age: '50대', share: 27.8, users: '41,010명', isCore: true },
+    { age: '60대', share: 28.5, users: '42,021명', isCore: true },
+    { age: '70대', share: 12.9, users: '19,033명', isCore: true },
+    { age: '80대이상', share: 3.3, users: '4,865명', isCore: true }
+  ],
+  recommendedSectors: [
+    {
+      ageGroup: '40대',
+      sector1: '보험·연금·IRP',
+      sector2: '스마트가전·식품',
+      channels: 'MBC Every1 / MBC',
+      timeSlots: '저녁 20~22시 (피크) / 오전 06~12시'
+    },
+    {
+      ageGroup: '50대',
+      sector1: '건강기능식품·웰니스',
+      sector2: '금융·여행·패션',
+      channels: 'MBC Every1 / YTN',
+      timeSlots: '저녁 20~22시 (피크) / 오후 12~18시'
+    },
+    {
+      ageGroup: '60대',
+      sector1: '여행·레저·패션',
+      sector2: '식품·홈케어',
+      channels: 'KBS1 / YTN / MBC Every1',
+      timeSlots: '저녁 20~22시 (피크) / 오전 06~12시'
+    },
+    {
+      ageGroup: '70대',
+      sector1: '의료기기·건강식품',
+      sector2: '여행·보험',
+      channels: 'KBS1 / YTN / 연합뉴스TV',
+      timeSlots: '저녁 20~21시 (피크) / 오전 06~12시'
+    },
+    {
+      ageGroup: '80대이상',
+      sector1: '의료·요양·건강관리',
+      sector2: '생활용품·식품',
+      channels: 'KBS1 / 연합뉴스TV',
+      timeSlots: '저녁 20~21시 (피크) / 오전·오후 균등'
+    }
+  ]
+};
+
+const SLIDE_TABS = [
+  { id: 0, short: '01 핵심요약', title: '이달의 핵심 요약 & 4대 지표' },
+  { id: 1, short: '02 연령점유', title: '01. 연령대별 시청 점유율 — 40대 이상이 주도' },
+  { id: 2, short: '03 시간분포', title: '02. 시청시간대 분포 — 비피크에도 40+가 있다' },
+  { id: 3, short: '04 채널·장르', title: '03~06. 선호 채널·프로그램 & 장르 수렴 분석' },
+  { id: 4, short: '05 핫딜분석', title: '07~08. B tv 핫딜 채널 이용 분석 (40+ 81.3%)' },
+  { id: 5, short: '06 업종매핑', title: '09. 핵심 추천 광고 업종 × 연령 매핑' }
+];
+
+function BriefingSlidePlayer({ report }) {
+  const [currentSlide, setCurrentSlide] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(true);
+  const [slideDurationSec, setSlideDurationSec] = useState(7); // 기본 장표당 7초 (6장 = 약 42초)
+  const [progress, setProgress] = useState(0);
+
+  const totalSlides = SLIDE_TABS.length;
+
+  // 장표 변경 시 진행률 초기화
+  useEffect(() => {
+    setProgress(0);
+  }, [currentSlide, slideDurationSec]);
+
+  // 자동 재생 타이머 (100ms 단위 부드러운 게이지 업데이트)
+  useEffect(() => {
+    if (!isPlaying) return;
+
+    const tickMs = 100;
+    const totalMs = slideDurationSec * 1000;
+    const stepPercent = (tickMs / totalMs) * 100;
+
+    const timer = setInterval(() => {
+      setProgress((prev) => {
+        if (prev + stepPercent >= 100) {
+          setCurrentSlide((s) => (s + 1) % totalSlides);
+          return 0;
+        }
+        return prev + stepPercent;
+      });
+    }, tickMs);
+
+    return () => clearInterval(timer);
+  }, [isPlaying, slideDurationSec, totalSlides]);
+
+  const handlePrev = () => {
+    setCurrentSlide((prev) => (prev - 1 + totalSlides) % totalSlides);
+    setProgress(0);
+  };
+
+  const handleNext = () => {
+    setCurrentSlide((prev) => (prev + 1) % totalSlides);
+    setProgress(0);
+  };
+
+  const handleSelectSlide = (idx) => {
+    setCurrentSlide(idx);
+    setProgress(0);
+  };
+
   return (
-    <div className="space-y-8 py-2 text-slate-100">
-      
-      {/* 리포트 상단 타이틀 헤더 */}
-      <div className="bg-gradient-to-r from-emerald-950/80 via-slate-900 to-slate-900 border border-emerald-500/30 p-6 md:p-8 rounded-3xl shadow-2xl relative overflow-hidden">
-        <div className="absolute -right-10 -bottom-10 w-60 h-60 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-        
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4 mb-4">
-          <div className="flex items-center space-x-2">
-            <span className="bg-emerald-500 text-slate-950 font-black text-[11px] px-3 py-1 rounded-full uppercase tracking-wider">
-              Monthly Media Report
-            </span>
-            <span className="text-xs text-slate-400 font-semibold">대행사 및 랩사 배포용</span>
-          </div>
-          <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-950/90 border border-emerald-800/80 px-3 py-1 rounded-xl">
-            2026년 4월호
+    <div className="bg-slate-900/95 border-2 border-emerald-500/40 rounded-3xl shadow-2xl overflow-hidden">
+      {/* 1. 상단 플레이어 컨트롤 바 */}
+      <div className="bg-slate-950/90 border-b border-slate-800 px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center space-x-2.5">
+          <span className="bg-emerald-500 text-slate-950 font-black text-[11px] px-2.5 py-1 rounded-lg uppercase tracking-wider flex items-center space-x-1">
+            <span>🎬</span>
+            <span>AUTO BRIEFING</span>
+          </span>
+          <span className="text-xs md:text-sm font-extrabold text-white">
+            {report.issueMonth} 핵심 요약 브리핑
+          </span>
+          <span className="text-xs font-mono text-emerald-400 font-bold bg-emerald-950/80 border border-emerald-800/70 px-2 py-0.5 rounded-md">
+            {currentSlide + 1} / {totalSlides}
           </span>
         </div>
 
-        <h1 className="text-2xl md:text-3xl font-black text-white tracking-tight">
-          B tv 미디어 소식지 (2026년 4월호)
-        </h1>
-        <p className="text-xs md:text-sm text-emerald-300 font-bold mt-2">
-          라이프스테이지 × 연령별 채널·프로그램·시간대 통합 분석 리포트
-        </p>
-
-        {/* 이달의 핵심 요약 */}
-        <div className="mt-5 bg-slate-950/80 border border-emerald-500/20 p-4 rounded-2xl">
-          <div className="text-xs font-bold text-emerald-400 mb-1 flex items-center space-x-1.5">
-            <span>📌</span>
-            <span>이달의 핵심 (Key Takeaway)</span>
+        {/* 재생/일시정지, 속도 조절, 이전/다음 컨트롤 */}
+        <div className="flex items-center space-x-2">
+          {/* 속도(장표당 체류시간) 선택 */}
+          <div className="hidden sm:flex items-center bg-slate-900 border border-slate-700 rounded-xl p-0.5 text-[11px] font-bold">
+            {[5, 7, 10].map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => setSlideDurationSec(sec)}
+                className={`px-2 py-1 rounded-lg transition ${
+                  slideDurationSec === sec
+                    ? 'bg-emerald-600 text-white font-black'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {sec}초
+              </button>
+            ))}
           </div>
-          <p className="text-xs md:text-sm text-slate-200 leading-relaxed font-medium">
-            <strong className="text-emerald-300 font-black">40대 이상(40+)이 B tv 실시간 시청의 83.7%를 점유</strong>합니다. 전 연령 공통 저녁 20~22시 피크 — B tv는 구매력 핵심 세대 40+의 미디어입니다.
-          </p>
+
+          <button
+            type="button"
+            onClick={() => setIsPlaying((p) => !p)}
+            className={`px-3 py-1.5 rounded-xl text-xs font-black transition flex items-center space-x-1 border ${
+              isPlaying
+                ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 hover:bg-amber-500/30'
+                : 'bg-emerald-600 border-emerald-400 text-white hover:bg-emerald-500'
+            }`}
+          >
+            <span>{isPlaying ? '⏸' : '▶'}</span>
+            <span>{isPlaying ? '일시정지' : '자동재생'}</span>
+          </button>
+
+          <div className="flex items-center space-x-1">
+            <button
+              type="button"
+              onClick={handlePrev}
+              className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1.5 rounded-xl text-xs font-bold border border-slate-700 transition"
+              title="이전 슬라이드"
+            >
+              ◀
+            </button>
+            <button
+              type="button"
+              onClick={handleNext}
+              className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-2.5 py-1.5 rounded-xl text-xs font-bold border border-slate-700 transition"
+              title="다음 슬라이드"
+            >
+              ▶
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* 4대 주요 지표 카드 */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-xl flex flex-col justify-between">
-          <div className="text-xs text-slate-400 font-bold">40대+ 실시간 시청 점유율</div>
-          <div className="text-2xl md:text-3xl font-black text-emerald-400 mt-2 font-mono">83.7%</div>
-          <div className="text-[11px] text-slate-400 mt-1">50대 26.9% · 40대 23.1% · 60대 21.9%</div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-xl flex flex-col justify-between">
-          <div className="text-xs text-slate-400 font-bold">40대+ 핫딜 이용 비중</div>
-          <div className="text-2xl md:text-3xl font-black text-amber-400 mt-2 font-mono">81.3%</div>
-          <div className="text-[11px] text-slate-400 mt-1">50대 27.8% · 60대 28.5% 주도</div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-xl flex flex-col justify-between">
-          <div className="text-xs text-slate-400 font-bold">전 연령 공통 1위 채널</div>
-          <div className="text-xl md:text-2xl font-black text-sky-300 mt-2">MBC Every1</div>
-          <div className="text-[11px] text-slate-400 mt-1">10대~70대 전 연령 시청 1위</div>
-        </div>
-
-        <div className="bg-slate-900 border border-slate-800 p-4 rounded-2xl shadow-xl flex flex-col justify-between">
-          <div className="text-xs text-slate-400 font-bold">전 연령 공통 1위 프로그램</div>
-          <div className="text-xl md:text-2xl font-black text-purple-300 mt-2">21세기 대군부인</div>
-          <div className="text-[11px] text-slate-400 mt-1">MBC Every1 · 전 연령 합산 기준</div>
-        </div>
+      {/* 2. 상단 진행률 바 (Progress Gauge) */}
+      <div className="w-full h-1.5 bg-slate-800">
+        <div
+          className="h-full bg-gradient-to-r from-emerald-400 via-teal-400 to-amber-400 transition-all duration-100 ease-linear"
+          style={{ width: `${progress}%` }}
+        />
       </div>
 
-      {/* 01. 연령대별 시청 점유율 */}
+      {/* 3. 슬라이드 본문 스테이지 */}
+      <div className="p-6 md:p-8 min-h-[380px] flex flex-col justify-between bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/20">
+        <div>
+          <div className="text-xs font-bold text-emerald-400 mb-1">
+            B tv 미디어 소식지 · {report.issueMonth}
+          </div>
+          <h2 className="text-xl md:text-2xl font-black text-white tracking-tight border-b border-slate-800 pb-3 mb-5">
+            {SLIDE_TABS[currentSlide].title}
+          </h2>
+
+          {/* SLIDE 0: 이달의 핵심 요약 & 4대 지표 */}
+          {currentSlide === 0 && (
+            <div className="space-y-5">
+              <div className="bg-emerald-950/50 border border-emerald-500/30 p-4 rounded-2xl text-sm md:text-base text-slate-100 font-semibold leading-relaxed">
+                📌 {report.keyTakeaway}
+              </div>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+                <div className="bg-slate-950 border border-slate-800 p-4 rounded-2xl">
+                  <div className="text-xs text-slate-400 font-bold">40대+ 실시간 시청</div>
+                  <div className="text-2xl md:text-3xl font-black text-emerald-400 font-mono mt-1.5">
+                    {report.metrics.targetShare40Plus}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-1">{report.metrics.targetShareSub}</div>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 p-4 rounded-2xl">
+                  <div className="text-xs text-slate-400 font-bold">40대+ 핫딜 이용</div>
+                  <div className="text-2xl md:text-3xl font-black text-amber-400 font-mono mt-1.5">
+                    {report.metrics.hotdealShare40Plus}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-1">{report.metrics.hotdealShareSub}</div>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 p-4 rounded-2xl">
+                  <div className="text-xs text-slate-400 font-bold">전 연령 1위 채널</div>
+                  <div className="text-xl md:text-2xl font-black text-sky-300 mt-2">
+                    {report.metrics.topChannelAll}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-1">{report.metrics.topChannelSub}</div>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 p-4 rounded-2xl">
+                  <div className="text-xs text-slate-400 font-bold">전 연령 1위 프로그램</div>
+                  <div className="text-xl md:text-2xl font-black text-purple-300 mt-2">
+                    {report.metrics.topProgramAll}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-1">{report.metrics.topProgramSub}</div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SLIDE 1: 01. 연령대별 시청 점유율 */}
+          {currentSlide === 1 && (
+            <div className="space-y-4">
+              <p className="text-xs md:text-sm text-slate-300">
+                50대(<strong className="text-emerald-400">26.9%</strong>) 1위, 40대(<strong className="text-emerald-400">23.1%</strong>) 2위, 60대(<strong className="text-emerald-400">21.9%</strong>) 3위로 40대 이상이 전체 시청의 <strong className="text-amber-300">83.7%</strong>를 점유합니다.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2.5 bg-slate-950 p-4 rounded-2xl border border-slate-800">
+                {report.ageShares.map((item) => (
+                  <div key={item.age} className="space-y-1">
+                    <div className="flex justify-between text-xs font-bold">
+                      <span className={item.isCore ? 'text-white' : 'text-slate-400'}>{item.age}</span>
+                      <span className={`font-mono ${item.isCore ? 'text-emerald-400' : 'text-slate-400'}`}>
+                        {item.share}% <span className="text-[10px] text-slate-500">({item.peak})</span>
+                      </span>
+                    </div>
+                    <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          item.isCore ? 'bg-gradient-to-r from-emerald-500 to-teal-400' : 'bg-slate-600'
+                        }`}
+                        style={{ width: `${Math.min(item.share * 3.2, 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="bg-emerald-950/40 border border-emerald-500/30 p-3 rounded-xl text-xs text-emerald-200">
+                💡 <strong>광고주 인사이트:</strong> OTT 이탈이 많은 10~30대(15.9%) 대비 구매력 최강 40~60대가 볼륨을 주도하는 광고 효율 최강 구조입니다.
+              </div>
+            </div>
+          )}
+
+          {/* SLIDE 2: 02. 시청시간대 분포 */}
+          {currentSlide === 2 && (
+            <div className="space-y-4">
+              <p className="text-xs md:text-sm text-slate-300">
+                40+ 세대는 오전(06~12시)과 오후(12~18시) 주간 시간대 합산 비중이 <strong className="text-amber-300">47.4~51.1%</strong>로 저녁 시간대(32~34%)보다 높습니다.
+              </p>
+              <div className="space-y-2.5 bg-slate-950 p-4 rounded-2xl border border-slate-800">
+                {report.timeDistributions.map((row) => (
+                  <div key={row.age} className="space-y-1">
+                    <div className="flex justify-between text-xs font-bold">
+                      <span className="text-white">{row.age}</span>
+                      <span className="font-mono text-[11px] text-slate-300">
+                        주간(오전+오후) <strong className="text-emerald-400">{row.daySum}%</strong> · 저녁{' '}
+                        <strong className="text-amber-300">{row.evening}%</strong> · 심야 {row.night}%
+                      </span>
+                    </div>
+                    <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden flex">
+                      <div className="bg-emerald-500 h-full" style={{ width: `${row.daySum}%` }} title="오전+오후" />
+                      <div className="bg-amber-400 h-full" style={{ width: `${row.evening}%` }} title="저녁" />
+                      <div className="bg-slate-600 h-full" style={{ width: `${row.night}%` }} title="심야" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="bg-emerald-950/40 border border-emerald-500/30 p-3 rounded-xl text-xs text-emerald-200">
+                💡 <strong>광고주 인사이트:</strong> 재원 확보가 용이한 오전·오후 비피크 시간대에도 40+ 핵심 세대 도달이 충분하며, 저녁 20~22시는 전 연령 황금 피크 구간입니다.
+              </div>
+            </div>
+          )}
+
+          {/* SLIDE 3: 03~06. 선호 채널·프로그램 & 장르 수렴 분석 */}
+          {currentSlide === 3 && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="bg-slate-950 border border-slate-800 p-4 rounded-2xl space-y-1.5">
+                  <div className="text-xs font-bold text-sky-400">📺 전 연령 1위 채널</div>
+                  <div className="text-lg font-black text-white">MBC Every1</div>
+                  <p className="text-xs text-slate-400">
+                    10~70대 공통 1위. 단일 채널 집행으로 50~70대 동시 도달 가능 (80대는 KBS1 1위).
+                  </p>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 p-4 rounded-2xl space-y-1.5">
+                  <div className="text-xs font-bold text-amber-400">🎬 최강 킬러 프로그램</div>
+                  <div className="text-lg font-black text-white">나 혼자 산다 · 21세기 대군부인</div>
+                  <p className="text-xs text-slate-400">
+                    ‘나 혼자 산다’는 MBC Every1 내 전 연령 점유율 21% 이상 기록.
+                  </p>
+                </div>
+                <div className="bg-slate-950 border border-slate-800 p-4 rounded-2xl space-y-1.5">
+                  <div className="text-xs font-bold text-purple-400">📊 연령별 장르 수렴</div>
+                  <div className="text-sm font-black text-white">40~50대 예능 → 60~70대 뉴스</div>
+                  <p className="text-xs text-slate-400">
+                    40대 예능·드라마 32.1% 우세, 60대(25.5%)·70대(27.0%)부터 뉴스계열 역전.
+                  </p>
+                </div>
+              </div>
+              <div className="bg-emerald-950/40 border border-emerald-500/30 p-3 rounded-xl text-xs text-emerald-200">
+                💡 <strong>광고주 인사이트:</strong> 40~50대는 예능(MBC Every1·MBC), 60~70대는 뉴스(YTN·연합뉴스TV), 80대는 KBS1 교양(아침마당·인간극장) 집중 집행이 효과적입니다.
+              </div>
+            </div>
+          )}
+
+          {/* SLIDE 4: 07~08. B tv 핫딜 채널 이용 분석 */}
+          {currentSlide === 4 && (
+            <div className="space-y-4">
+              <p className="text-xs md:text-sm text-slate-300">
+                B tv 핫딜 이용의 <strong className="text-amber-300">81.3%</strong>가 40+ 세대이며, 특히 <strong>50대(27.8%)와 60대(28.5%)</strong>가 전체의 <strong className="text-emerald-400">56.3%</strong>를 주도합니다.
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {report.hotdealStats
+                  .filter((h) => h.isCore)
+                  .slice(0, 4)
+                  .map((h) => (
+                    <div key={h.age} className="bg-slate-950 border border-slate-800 p-3.5 rounded-2xl text-center">
+                      <div className="text-xs font-bold text-slate-400">{h.age} 핫딜 비중</div>
+                      <div className="text-2xl font-black text-amber-400 font-mono my-1">{h.share}%</div>
+                      <div className="text-[11px] text-emerald-400 font-bold">상품당 {h.users}</div>
+                    </div>
+                  ))}
+              </div>
+              <div className="bg-emerald-950/40 border border-emerald-500/30 p-3 rounded-xl text-xs text-emerald-200">
+                💡 <strong>커머스 포인트:</strong> 50대·60대 TOP20 인기 상품(활전복·인견 투피스·불닭발)이 100% 일치하여 리모컨 재핑 → 전화/LMS 모바일 결제 전환이 즉각 발생합니다.
+              </div>
+            </div>
+          )}
+
+          {/* SLIDE 5: 09. 핵심 추천 광고 업종 x 연령 매핑 */}
+          {currentSlide === 5 && (
+            <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-950">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-900 text-slate-400 font-bold border-b border-slate-800">
+                  <tr>
+                    <th className="p-2.5">연령대</th>
+                    <th className="p-2.5">추천 업종 1순위</th>
+                    <th className="p-2.5">추천 업종 2순위</th>
+                    <th className="p-2.5">추천 채널</th>
+                    <th className="p-2.5">추천 시간대</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/80 text-slate-300">
+                  {report.recommendedSectors.map((sec) => (
+                    <tr key={sec.ageGroup}>
+                      <td className="p-2.5 font-black text-emerald-400">{sec.ageGroup}</td>
+                      <td className="p-2.5 font-bold text-white">{sec.sector1}</td>
+                      <td className="p-2.5">{sec.sector2}</td>
+                      <td className="p-2.5 text-sky-300 font-semibold">{sec.channels}</td>
+                      <td className="p-2.5 font-mono text-[11px] text-slate-400">{sec.timeSlots}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+
+        {/* 4. 하단 슬라이드 목차 인디케이터 탭 */}
+        <div className="pt-5 mt-5 border-t border-slate-800/80 flex flex-wrap gap-2">
+          {SLIDE_TABS.map((tab, idx) => {
+            const active = currentSlide === idx;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSelectSlide(idx)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                  active
+                    ? 'bg-emerald-500 text-slate-950 font-black shadow-md'
+                    : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'
+                }`}
+              >
+                {tab.short}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function MediaNewsView() {
+  const [report, setReport] = useState(DEFAULT_APRIL_REPORT);
+
+  // Firestore에 최신 AI 리포트가 등록되면 자동으로 동기화
+  useEffect(() => {
+    if (!db) return;
+    const unsub = onSnapshot(
+      doc(db, 'settings', 'media_news'),
+      (docSnap) => {
+        if (docSnap.exists() && docSnap.data()?.issueMonth) {
+          setReport((prev) => ({ ...prev, ...docSnap.data() }));
+        }
+      },
+      (err) => console.error('Firestore news sync error:', err)
+    );
+    return () => unsub();
+  }, []);
+
+  return (
+    <div className="space-y-8 py-2 text-slate-100">
+      {/* 상단 자동 재생 브리핑 슬라이드 */}
+      <BriefingSlidePlayer report={report} />
+
+      {/* 하단 전체 상세 리포트 표 영역 */}
       <section className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
-        <h3 className="text-lg font-extrabold text-white flex items-center space-x-2 border-b border-slate-800 pb-3">
-          <span className="text-emerald-400 font-mono">01</span>
-          <span>연령대별 시청 점유율 — 40대 이상이 주도</span>
-        </h3>
-        <p className="text-xs text-slate-300 leading-relaxed">
-          2026년 4월 B tv 실시간 채널 시청에서 40+(40대 이상)이 전체의 <strong>83.7%</strong>를 점유합니다. 50대(26.9%)가 1위, 40대(23.1%)가 2위로 구매력 최강 세대가 플랫폼을 주도하며, OTT 이탈이 많은 10~30대는 합산 15.9%에 그칩니다.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <h3 className="text-lg font-extrabold text-white flex items-center space-x-2">
+            <span className="text-emerald-400 font-mono">DETAIL</span>
+            <span>연령대별 시청 점유율 및 피크 시간대 상세표 ({report.issueMonth})</span>
+          </h3>
+          <span className="text-xs text-slate-400">대행사 및 랩사 배포용 원문 데이터</span>
+        </div>
 
         <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-900 text-slate-400 font-bold border-b border-slate-800">
               <tr>
                 <th className="p-3">구분</th>
-                <th className="p-3">10대이하</th>
-                <th className="p-3">20대</th>
-                <th className="p-3">30대</th>
-                <th className="p-3 text-emerald-400">40대</th>
-                <th className="p-3 text-emerald-400">50대</th>
-                <th className="p-3 text-emerald-400">60대</th>
-                <th className="p-3">70대</th>
-                <th className="p-3">80대이상</th>
+                {report.ageShares.map((item) => (
+                  <th key={item.age} className={`p-3 ${item.isCore ? 'text-emerald-400' : ''}`}>
+                    {item.age}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/80 font-mono text-slate-300">
               <tr>
                 <td className="p-3 font-bold text-white font-sans">시청 점유율</td>
-                <td className="p-3">0.8%</td>
-                <td className="p-3">3.2%</td>
-                <td className="p-3">11.9%</td>
-                <td className="p-3 font-bold text-emerald-400">23.1%</td>
-                <td className="p-3 font-bold text-emerald-400">26.9%</td>
-                <td className="p-3 font-bold text-emerald-400">21.9%</td>
-                <td className="p-3">9.6%</td>
-                <td className="p-3">2.6%</td>
+                {report.ageShares.map((item) => (
+                  <td key={item.age} className={`p-3 ${item.isCore ? 'font-bold text-emerald-400' : ''}`}>
+                    {item.share}%
+                  </td>
+                ))}
               </tr>
               <tr>
                 <td className="p-3 font-bold text-white font-sans">피크 시간대</td>
-                <td className="p-3">21~22시</td>
-                <td className="p-3">21~22시</td>
-                <td className="p-3">21~22시</td>
-                <td className="p-3">21~22시</td>
-                <td className="p-3">21~22시</td>
-                <td className="p-3">21~22시</td>
-                <td className="p-3">20~21시</td>
-                <td className="p-3">20~21시</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div className="bg-emerald-950/40 border border-emerald-500/30 p-4 rounded-xl text-xs space-y-1">
-          <div className="font-extrabold text-emerald-300 flex items-center space-x-1.5">
-            <span>💡</span>
-            <span>광고주 인사이트</span>
-          </div>
-          <p className="text-slate-300 leading-relaxed">
-            B tv는 40+ 전용 미디어입니다. 83.7% 점유는 단순 고령화가 아닌, 구매력 최강 40~60대가 플랫폼을 선택한 결과입니다. 특히 50대(26.9%)·40대(23.1%)가 볼륨을 주도하는 광고 효율 최강 구조입니다.
-          </p>
-        </div>
-      </section>
-
-      {/* 02. 시청시간대 분포 */}
-      <section className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
-        <h3 className="text-lg font-extrabold text-white flex items-center space-x-2 border-b border-slate-800 pb-3">
-          <span className="text-emerald-400 font-mono">02</span>
-          <span>시청시간대 분포 — 비피크에도 40+가 있다</span>
-        </h3>
-        <p className="text-xs text-slate-300 leading-relaxed">
-          40+(40대 이상)은 오전(06~12시)과 오후(12~18시)를 합산하면 48~51%로, 저녁(18~24시, 32~34%)보다 오히려 높습니다. 저녁이 피크인 것은 사실이지만 B tv 40+ 시청자는 하루 종일 고르게 분포하여 비피크 시간대에도 도달이 충분히 가능합니다.
-        </p>
-
-        <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-900 text-slate-400 font-bold border-b border-slate-800">
-              <tr>
-                <th className="p-3">구간</th>
-                <th className="p-3">10대이하</th>
-                <th className="p-3">20대</th>
-                <th className="p-3">30대</th>
-                <th className="p-3">40대</th>
-                <th className="p-3">50대</th>
-                <th className="p-3">60대</th>
-                <th className="p-3">70대</th>
-                <th className="p-3">80대이상</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80 font-mono text-slate-300">
-              <tr>
-                <td className="p-3 font-bold text-white font-sans">오전 06~12시</td>
-                <td className="p-3">23.3%</td>
-                <td className="p-3">23.5%</td>
-                <td className="p-3">24.1%</td>
-                <td className="p-3">23.6%</td>
-                <td className="p-3">23.4%</td>
-                <td className="p-3">24.3%</td>
-                <td className="p-3">24.8%</td>
-                <td className="p-3 font-bold text-amber-300">25.3%</td>
-              </tr>
-              <tr>
-                <td className="p-3 font-bold text-white font-sans">오후 12~18시</td>
-                <td className="p-3">24.5%</td>
-                <td className="p-3">24.2%</td>
-                <td className="p-3">24.8%</td>
-                <td className="p-3">24.8%</td>
-                <td className="p-3">24.0%</td>
-                <td className="p-3">23.9%</td>
-                <td className="p-3">24.7%</td>
-                <td className="p-3 font-bold text-amber-300">25.8%</td>
-              </tr>
-              <tr className="bg-emerald-950/20 font-bold text-emerald-300">
-                <td className="p-3 font-sans">오전+오후 합산</td>
-                <td className="p-3">47.8%</td>
-                <td className="p-3">47.7%</td>
-                <td className="p-3">48.9%</td>
-                <td className="p-3">48.4%</td>
-                <td className="p-3">47.4%</td>
-                <td className="p-3">48.2%</td>
-                <td className="p-3">49.5%</td>
-                <td className="p-3">51.1%</td>
-              </tr>
-              <tr>
-                <td className="p-3 font-bold text-white font-sans">저녁 18~24시</td>
-                <td className="p-3">34.4%</td>
-                <td className="p-3">32.9%</td>
-                <td className="p-3">31.1%</td>
-                <td className="p-3">33.0%</td>
-                <td className="p-3">34.1%</td>
-                <td className="p-3">33.4%</td>
-                <td className="p-3">33.0%</td>
-                <td className="p-3">32.1%</td>
-              </tr>
-              <tr>
-                <td className="p-3 font-bold text-slate-400 font-sans">심야 00~06시</td>
-                <td className="p-3 text-slate-400">17.8%</td>
-                <td className="p-3 text-slate-400">19.4%</td>
-                <td className="p-3 text-slate-400">20.0%</td>
-                <td className="p-3 text-slate-400">18.7%</td>
-                <td className="p-3 text-slate-400">18.4%</td>
-                <td className="p-3 text-slate-400">18.4%</td>
-                <td className="p-3 text-slate-400">17.6%</td>
-                <td className="p-3 text-slate-400">16.8%</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div className="bg-emerald-950/40 border border-emerald-500/30 p-4 rounded-xl text-xs space-y-1">
-          <div className="font-extrabold text-emerald-300 flex items-center space-x-1.5">
-            <span>💡</span>
-            <span>광고주 인사이트</span>
-          </div>
-          <p className="text-slate-300 leading-relaxed">
-            시간대보다 채널·프로그램 선택이 타겟 분리의 핵심입니다. 저녁 황금 시간대(20~22시)는 전 연령 공통 집중 구간으로 시니어 전체 도달에 최적이며, 80대는 오후 시간대 교양 프로그램 광고가 효과적입니다.
-          </p>
-        </div>
-      </section>
-
-      {/* 03 & 04. 선호 채널 및 프로그램 TOP 5 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        {/* 03. 선호 채널 TOP 5 */}
-        <section className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
-          <h3 className="text-base font-extrabold text-white flex items-center space-x-2 border-b border-slate-800 pb-3">
-            <span className="text-emerald-400 font-mono">03</span>
-            <span>연령대별 선호 채널 TOP 5</span>
-          </h3>
-          <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-900 text-slate-400 font-bold border-b border-slate-800">
-                <tr>
-                  <th className="p-2.5">순위</th>
-                  <th className="p-2.5">40대</th>
-                  <th className="p-2.5">50대</th>
-                  <th className="p-2.5">60대</th>
-                  <th className="p-2.5">70대</th>
-                  <th className="p-2.5">80대+</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80 text-slate-300">
-                <tr className="font-bold text-amber-300 bg-amber-950/20">
-                  <td className="p-2.5 text-white">1위</td>
-                  <td className="p-2.5">MBC Every1</td>
-                  <td className="p-2.5">MBC Every1</td>
-                  <td className="p-2.5">MBC Every1</td>
-                  <td className="p-2.5">MBC Every1</td>
-                  <td className="p-2.5 text-purple-300 font-extrabold">KBS1</td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-bold text-white">2위</td>
-                  <td className="p-2.5">MBC</td>
-                  <td className="p-2.5">YTN</td>
-                  <td className="p-2.5">YTN</td>
-                  <td className="p-2.5">KBS1</td>
-                  <td className="p-2.5">MBC Every1</td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-bold text-white">3위</td>
-                  <td className="p-2.5">KBS1</td>
-                  <td className="p-2.5">연합뉴스TV</td>
-                  <td className="p-2.5">연합뉴스TV</td>
-                  <td className="p-2.5">YTN</td>
-                  <td className="p-2.5">연합뉴스TV</td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-bold text-white">4위</td>
-                  <td className="p-2.5">YTN</td>
-                  <td className="p-2.5">KBS1</td>
-                  <td className="p-2.5">KBS1</td>
-                  <td className="p-2.5">연합뉴스TV</td>
-                  <td className="p-2.5">YTN</td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-bold text-white">5위</td>
-                  <td className="p-2.5">tvN</td>
-                  <td className="p-2.5">tvN</td>
-                  <td className="p-2.5">MBN</td>
-                  <td className="p-2.5">MBN</td>
-                  <td className="p-2.5">TV CHOSUN</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div className="bg-emerald-950/40 border border-emerald-500/30 p-3.5 rounded-xl text-xs">
-            <span className="font-bold text-emerald-300">💡 인사이트:</span> MBC Every1 단일 채널 집행으로 50~70대 전 연령 도달 가능. 80대 타겟은 KBS1 별도 집행 필요.
-          </div>
-        </section>
-
-        {/* 04. 선호 프로그램 TOP 5 */}
-        <section className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
-          <h3 className="text-base font-extrabold text-white flex items-center space-x-2 border-b border-slate-800 pb-3">
-            <span className="text-emerald-400 font-mono">04</span>
-            <span>연령대별 선호 프로그램 TOP 5</span>
-          </h3>
-          <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-900 text-slate-400 font-bold border-b border-slate-800">
-                <tr>
-                  <th className="p-2.5">순위</th>
-                  <th className="p-2.5">40대</th>
-                  <th className="p-2.5">50대</th>
-                  <th className="p-2.5">60대</th>
-                  <th className="p-2.5">70대</th>
-                  <th className="p-2.5">80대+</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80 text-slate-300">
-                <tr className="font-bold text-sky-300 bg-sky-950/20">
-                  <td className="p-2.5 text-white">1위</td>
-                  <td className="p-2.5">21세기 대군부인</td>
-                  <td className="p-2.5">21세기 대군부인</td>
-                  <td className="p-2.5">21세기 대군부인</td>
-                  <td className="p-2.5">21세기 대군부인</td>
-                  <td className="p-2.5 text-amber-300">나는 자연인이다</td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-bold text-white">2위</td>
-                  <td className="p-2.5">나 혼자 산다</td>
-                  <td className="p-2.5">나 혼자 산다</td>
-                  <td className="p-2.5">나 혼자 산다</td>
-                  <td className="p-2.5">나 혼자 산다</td>
-                  <td className="p-2.5">21세기 대군부인</td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-bold text-white">3위</td>
-                  <td className="p-2.5">놀면 뭐하니?</td>
-                  <td className="p-2.5">놀면 뭐하니?</td>
-                  <td className="p-2.5">나는 자연인이다</td>
-                  <td className="p-2.5">나는 자연인이다</td>
-                  <td className="p-2.5">나 혼자 산다</td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-bold text-white">4위</td>
-                  <td className="p-2.5">전지적 참견 시점</td>
-                  <td className="p-2.5">전지적 참견 시점</td>
-                  <td className="p-2.5">뉴스START</td>
-                  <td className="p-2.5">KBS 뉴스광장</td>
-                  <td className="p-2.5 font-semibold text-purple-300">KBS 뉴스광장</td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-bold text-white">5위</td>
-                  <td className="p-2.5">히든 아이</td>
-                  <td className="p-2.5">히든 아이</td>
-                  <td className="p-2.5">놀면 뭐하니?</td>
-                  <td className="p-2.5">YTN 뉴스 와이드</td>
-                  <td className="p-2.5 font-semibold text-purple-300">아침마당</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div className="bg-emerald-950/40 border border-emerald-500/30 p-3.5 rounded-xl text-xs">
-            <span className="font-bold text-emerald-300">💡 인사이트:</span> 80대는 KBS1 교양 집중 — 건강·생활 제품의 인간극장·아침마당 광고가 최적 포맷입니다.
-          </div>
-        </section>
-
-      </div>
-
-      {/* 05 & 06. MBC Every1 선호도 및 장르별 시청 점유 */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
-        {/* 05. MBC Every1 분석 */}
-        <section className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
-          <h3 className="text-base font-extrabold text-white flex items-center space-x-2 border-b border-slate-800 pb-3">
-            <span className="text-emerald-400 font-mono">05</span>
-            <span>MBC Every1 — 연령별 선호 프로그램</span>
-          </h3>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            MBC Every1은 전 연령 공통 1위 채널로, <strong>나 혼자 산다</strong>가 전 연령에서 점유율 21% 이상으로 압도적 1위입니다.
-          </p>
-          <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-2 text-xs">
-            <div className="flex justify-between items-center text-slate-300">
-              <span className="font-bold text-white">1위: 나 혼자 산다</span>
-              <span className="font-mono text-emerald-400 font-bold">점유율 21%+</span>
-            </div>
-            <div className="flex justify-between items-center text-slate-400">
-              <span>2위: 놀면 뭐하니?</span>
-              <span className="font-mono">12~13%</span>
-            </div>
-            <div className="flex justify-between items-center text-slate-400">
-              <span>3위: 21세기 대군부인</span>
-              <span className="font-mono">11~12%</span>
-            </div>
-            <div className="flex justify-between items-center text-slate-400">
-              <span>4위: 히든 아이</span>
-              <span className="font-mono">11%</span>
-            </div>
-          </div>
-          <div className="bg-emerald-950/40 border border-emerald-500/30 p-3.5 rounded-xl text-xs">
-            <span className="font-bold text-emerald-300">💡 인사이트:</span> 1개 프로그램 집행만으로 10대~80대 전 연령 동시 도달이 가능하며, 특히 40~60대 집중도가 높습니다.
-          </div>
-        </section>
-
-        {/* 06. 장르별 시청 점유 */}
-        <section className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
-          <h3 className="text-base font-extrabold text-white flex items-center space-x-2 border-b border-slate-800 pb-3">
-            <span className="text-emerald-400 font-mono">06</span>
-            <span>장르별 시청 점유 — 연령별 수렴 패턴</span>
-          </h3>
-          <p className="text-xs text-slate-300 leading-relaxed">
-            40대는 예능·드라마(32.1%)가 뉴스계열(16.9%)을 앞서지만, 60대 이상부터 역전되어 뉴스가 우세해지며 80대는 KBS 교양으로 완전 수렴합니다.
-          </p>
-          <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-900 text-slate-400 font-bold border-b border-slate-800">
-                <tr>
-                  <th className="p-2.5">구분</th>
-                  <th className="p-2.5">40대</th>
-                  <th className="p-2.5">50대</th>
-                  <th className="p-2.5">60대</th>
-                  <th className="p-2.5">70대</th>
-                  <th className="p-2.5">80대+</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80 font-mono text-slate-300">
-                <tr>
-                  <td className="p-2.5 font-bold text-white font-sans">뉴스계열</td>
-                  <td className="p-2.5">16.9%</td>
-                  <td className="p-2.5">19.3%</td>
-                  <td className="p-2.5 font-bold text-amber-300">25.5%</td>
-                  <td className="p-2.5 font-bold text-amber-300">27.0%</td>
-                  <td className="p-2.5 font-bold text-amber-300">22.4%</td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-bold text-white font-sans">예능·드라마</td>
-                  <td className="p-2.5 font-bold text-sky-300">32.1%</td>
-                  <td className="p-2.5 font-bold text-sky-300">28.1%</td>
-                  <td className="p-2.5">22.1%</td>
-                  <td className="p-2.5">18.5%</td>
-                  <td className="p-2.5">17.8%</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div className="bg-emerald-950/40 border border-emerald-500/30 p-3.5 rounded-xl text-xs">
-            <span className="font-bold text-emerald-300">💡 인사이트:</span> 40~50대는 예능 채널, 60~70대는 뉴스 채널, 80대는 KBS 교양으로 세분화 집행을 권장합니다.
-          </div>
-        </section>
-
-      </div>
-
-      {/* 07 & 08. B tv 핫딜 채널 서비스 및 이용 분석 */}
-      <section className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-6">
-        <div className="border-b border-slate-800 pb-3 flex flex-wrap justify-between items-center gap-2">
-          <h3 className="text-lg font-extrabold text-white flex items-center space-x-2">
-            <span className="text-emerald-400 font-mono">07 & 08</span>
-            <span>B tv 핫딜 채널 — 커머스 연결 및 이용 분석</span>
-          </h3>
-          <span className="text-xs bg-amber-500/20 text-amber-300 border border-amber-500/40 px-3 py-1 rounded-full font-bold">
-            40+ 이용 비중 81.3%
-          </span>
-        </div>
-
-        <p className="text-xs text-slate-300 leading-relaxed">
-          B tv 핫딜은 가입자가 리모컨 재핑 중 즉시 홈쇼핑 상품 홍보 영상이 재생되는 가상 채널입니다. 전화 주문 및 LMS 모바일 결제를 지원하며, 50대(27.8%)와 60대(28.5%)가 핵심 이용 세대(합산 56.3%)입니다.
-        </p>
-
-        {/* 핫딜 채널 이용 비중 표 */}
-        <div className="space-y-2">
-          <div className="text-xs font-bold text-slate-200">핫딜 채널 연령대별 이용 비중 (2026.04)</div>
-          <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-900 text-slate-400 font-bold border-b border-slate-800">
-                <tr>
-                  <th className="p-2.5">구분</th>
-                  <th className="p-2.5">10대이하</th>
-                  <th className="p-2.5">20대</th>
-                  <th className="p-2.5">30대</th>
-                  <th className="p-2.5 text-emerald-400">40대</th>
-                  <th className="p-2.5 text-emerald-400">50대</th>
-                  <th className="p-2.5 text-emerald-400">60대</th>
-                  <th className="p-2.5">70대</th>
-                  <th className="p-2.5">80대이상</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/80 font-mono text-slate-300">
-                <tr>
-                  <td className="p-2.5 font-bold text-white font-sans">이용 비중</td>
-                  <td className="p-2.5">0.7%</td>
-                  <td className="p-2.5">2.6%</td>
-                  <td className="p-2.5">7.3%</td>
-                  <td className="p-2.5 font-bold text-emerald-400">16.8%</td>
-                  <td className="p-2.5 font-bold text-emerald-400">27.8%</td>
-                  <td className="p-2.5 font-bold text-emerald-400">28.5%</td>
-                  <td className="p-2.5">12.9%</td>
-                  <td className="p-2.5">3.3%</td>
-                </tr>
-                <tr>
-                  <td className="p-2.5 font-bold text-white font-sans">집중도(인원)</td>
-                  <td className="p-2.5 text-slate-500">-</td>
-                  <td className="p-2.5 text-slate-500">-</td>
-                  <td className="p-2.5 text-slate-500">-</td>
-                  <td className="p-2.5">24,757명</td>
-                  <td className="p-2.5 font-bold text-amber-300">41,010명</td>
-                  <td className="p-2.5 font-bold text-amber-300">42,021명</td>
-                  <td className="p-2.5">19,033명</td>
-                  <td className="p-2.5">4,865명</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <div className="bg-emerald-950/40 border border-emerald-500/30 p-4 rounded-xl text-xs space-y-1">
-          <div className="font-extrabold text-emerald-300 flex items-center space-x-1.5">
-            <span>💡</span>
-            <span>서비스 특장점 & 인사이트</span>
-          </div>
-          <p className="text-slate-300 leading-relaxed">
-            50대·60대 TOP20 인기 상품이 100% 일치하여 동일 상품(활전복, 인견 투피스, 불닭발 등)으로 두 세대를 동시에 공략할 수 있습니다. TV 시청 중 바로 커머스로 연결되는 B tv만의 브랜딩+퍼포먼스 원스톱 상품입니다.
-          </p>
-        </div>
-      </section>
-
-      {/* 09. 연령별 추천 광고 업종 x 채널 매핑 */}
-      <section className="bg-slate-900 border border-slate-800 p-6 rounded-2xl shadow-xl space-y-4">
-        <h3 className="text-lg font-extrabold text-white flex items-center space-x-2 border-b border-slate-800 pb-3">
-          <span className="text-emerald-400 font-mono">09</span>
-          <span>핵심 추천 광고 업종 × 연령 매핑</span>
-        </h3>
-
-        <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-900 text-slate-400 font-bold border-b border-slate-800">
-              <tr>
-                <th className="p-3">연령대</th>
-                <th className="p-3">추천 업종 1순위</th>
-                <th className="p-3">추천 업종 2순위</th>
-                <th className="p-3">추천 채널</th>
-                <th className="p-3">추천 시간대</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80 text-slate-300">
-              <tr>
-                <td className="p-3 font-bold text-emerald-400">40대</td>
-                <td className="p-3 font-semibold text-white">보험·연금·IRP</td>
-                <td className="p-3">스마트가전·식품</td>
-                <td className="p-3">MBC Every1 / MBC</td>
-                <td className="p-3 font-mono text-slate-400">저녁 20~22시 (피크) / 오전 06~12시</td>
-              </tr>
-              <tr>
-                <td className="p-3 font-bold text-emerald-400">50대</td>
-                <td className="p-3 font-semibold text-white">건강기능식품·웰니스</td>
-                <td className="p-3">금융·여행·패션</td>
-                <td className="p-3">MBC Every1 / YTN</td>
-                <td className="p-3 font-mono text-slate-400">저녁 20~22시 (피크) / 오후 12~18시</td>
-              </tr>
-              <tr>
-                <td className="p-3 font-bold text-emerald-400">60대</td>
-                <td className="p-3 font-semibold text-white">여행·레저·패션</td>
-                <td className="p-3">식품·홈케어</td>
-                <td className="p-3">KBS1 / YTN / MBC Every1</td>
-                <td className="p-3 font-mono text-slate-400">저녁 20~22시 (피크) / 오전 06~12시</td>
-              </tr>
-              <tr>
-                <td className="p-3 font-bold text-emerald-400">70대</td>
-                <td className="p-3 font-semibold text-white">의료기기·건강식품</td>
-                <td className="p-3">여행·보험</td>
-                <td className="p-3">KBS1 / YTN / 연합뉴스TV</td>
-                <td className="p-3 font-mono text-slate-400">저녁 20~21시 (피크) / 오전 06~12시</td>
-              </tr>
-              <tr>
-                <td className="p-3 font-bold text-emerald-400">80대이상</td>
-                <td className="p-3 font-semibold text-white">의료·요양·건강관리</td>
-                <td className="p-3">생활용품·식품</td>
-                <td className="p-3">KBS1 / 연합뉴스TV</td>
-                <td className="p-3 font-mono text-slate-400">저녁 20~21시 (피크) / 오전·오후 균등</td>
+                {report.ageShares.map((item) => (
+                  <td key={item.age} className="p-3">
+                    {item.peak}
+                  </td>
+                ))}
               </tr>
             </tbody>
           </table>
@@ -589,7 +526,6 @@ export default function MediaNewsView() {
           ※ 본 소식지는 매월 초 자동 발행됩니다.
         </div>
       </div>
-
     </div>
   );
 }
